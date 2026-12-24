@@ -551,3 +551,72 @@ replace(java / "mixin/client/mc211/mob/IronGolemRendererMixin.java",
         'at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V"), index = 1, require = 0)')
 print("Made the obsolete iron-golem rotateDegrees hook optional on Minecraft 1.21.11.")
 
+
+
+# 1.21.11 draws submitted entity models later, in ModelFeatureRenderer.renderModel.
+# Hide missing mob parts only while each model (including armour/outer layers) is
+# actually written to the vertex buffer; restore the shared model immediately after.
+(java / "mixin/client/mc211/mob/ModelFeatureRendererMixin.java").write_text("""package fr.limbbylimb.mixin.client.mc211.mob;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import fr.limbbylimb.client.mob.ModelChanges;
+import fr.limbbylimb.client.mob.SeparateArms;
+import fr.limbbylimb.client.mob.mc211.MobModels;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.OutlineBufferSource;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+/**
+ * Minecraft 1.21.11 defers model drawing until ModelFeatureRenderer.renderModel.
+ * Apply Limb by Limb's missing-part pose at the actual draw call, not while the
+ * LivingEntityRenderer is merely queuing the model.
+ */
+@Mixin(ModelFeatureRenderer.class)
+public abstract class ModelFeatureRendererMixin {
+    @WrapOperation(
+            method = "renderModel",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/model/Model;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V")
+    )
+    private void limbbylimb$mobParts(Model<?> model, PoseStack poseStack, VertexConsumer buffer,
+                                     int light, int overlay, int color, Operation<Void> original,
+                                     @Local(argsOnly = true) SubmitNodeStorage.ModelSubmit submit,
+                                     @Local(argsOnly = true) RenderType renderType) {
+        LivingEntityRenderState mob = submit.state() instanceof LivingEntityRenderState state
+                && !(state instanceof AvatarRenderState) ? state : null;
+        ModelChanges changes = mob == null ? null : MobModels.draw(model, mob);
+        try {
+            original.call(model, poseStack, buffer, light, overlay, color);
+            if (mob != null && model instanceof SeparateArms.Holder arms) {
+                arms.limbbylimb$separateArms().draw(model.root(), poseStack, buffer, light, overlay, color);
+            }
+        } finally {
+            if (changes != null) {
+                changes.undo();
+                MobModels.drawWorn(model, mob, submit.sprite() == null ? renderType : null,
+                        poseStack, buffer, light, overlay, color);
+            }
+        }
+    }
+}
+""")
+
+# Re-enable the live 1.21.11 draw hook (the generic 26.1 hook remains disabled).
+config = root / "resources/limbbylimb-mc211.mixins.json"
+data = json.loads(config.read_text())
+hook = "client.mc211.mob.ModelFeatureRendererMixin"
+if hook not in data["client"]:
+    data["client"].append(hook)
+config.write_text(json.dumps(data, indent=2) + "\n")
+print("Restored mob limb rendering at the Minecraft 1.21.11 deferred model draw stage.")
