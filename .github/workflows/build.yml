@@ -48,40 +48,13 @@ jobs:
           test -f build-src/gradlew
           chmod +x build-src/gradlew
 
-      - name: Fix rendering generation without disabling 1.21.11 APIs
-        working-directory: build-src
+      - name: Apply Minecraft 1.21.11 source port
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-
-          build = Path("buildSrc/src/main/kotlin/ModBuild.kt")
-          text = build.read_text()
-          old = 'isBefore(name.substringBefore(\'-\'), "1.21.11")'
-          new = 'isBefore(name.substringBefore(\'-\'), "26.1")'
-          if old in text:
-              text = text.replace(old, new)
-          elif new not in text:
-              raise SystemExit("ModBuild rendering generation threshold was not found")
-          build.write_text(text)
-
-          stonecutter = Path("stonecutter.gradle.kts")
-          text = stonecutter.read_text()
-          if 'val modern = current.parsed >= "1.21.11"' not in text:
-              raise SystemExit("Expected 1.21.11 API threshold was not found; refusing unsafe replacement")
-          old = 'string(modern) { replace("import net.minecraft.world.entity.monster.EnderMan;", "import net.minecraft.world.entity.monster.Enderman;") }'
-          new = 'string(mc26) { replace("import net.minecraft.world.entity.monster.EnderMan;", "import net.minecraft.world.entity.monster.Enderman;") }'
-          if old in text:
-              text = text.replace(old, new)
-          elif new not in text:
-              raise SystemExit("EnderMan mapping replacement was not found")
-          stonecutter.write_text(text)
-
-          print("Rendering generation: mc1 for 1.21.11, mc26 for 26.1+.")
-          print("Modern 1.21.11 package/API replacements remain enabled.")
-          print("Enderman spelling conversion is restricted to mc26.")
-          PY
+          cat .github/patchdata/part*.b64 > "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz.b64" > "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz"
+          tar -xzf "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz" -C build-src
 
       - name: Build Minecraft 1.21.11 Fabric
         working-directory: build-src
