@@ -439,3 +439,44 @@ config.write_text(json.dumps(data, indent=2) + "\n")
 
 print("Patched EntityRenderer Mixin for the Minecraft 1.21.11 render-state pipeline.")
 
+# EntityRenderer.getPackedLightCoords was removed from the 1.21.11 render-state
+# pipeline. Keep corpse/split culling, but do not inject the obsolete light-probe hook.
+(java / "mixin/client/HiddenBodyMixin.java").write_text("""package fr.limbbylimb.mixin.client;
+
+import fr.limbbylimb.client.corpse.Corpses;
+import fr.limbbylimb.client.gore.SplitRemains;
+import fr.limbbylimb.client.render.ClientTime;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/** 1.21.11: preserve corpse culling without the removed getPackedLightCoords hook. */
+@Mixin(EntityRenderer.class)
+public abstract class HiddenBodyMixin {
+    @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
+    private void limbbylimb$splitBody(Entity entity, Frustum frustum, double x, double y, double z,
+                                      CallbackInfoReturnable<Boolean> cir) {
+        limbbylimb$corpse(entity, frustum, x, y, z, cir);
+    }
+
+    @Unique
+    private static void limbbylimb$corpse(Entity entity, Frustum frustum, double x, double y, double z,
+                                          CallbackInfoReturnable<Boolean> cir) {
+        if (SplitRemains.hides(entity) || Corpses.hides(entity)) {
+            cir.setReturnValue(false);
+            return;
+        }
+        AABB corpse = Corpses.box(entity, ClientTime.partialTick());
+        if (corpse != null) cir.setReturnValue(entity.shouldRender(x, y, z) && frustum.isVisible(corpse));
+    }
+}
+""")
+
+print("Patched 1.21.11 EntityRenderer corpse culling without the removed light-probe hook.")
+
