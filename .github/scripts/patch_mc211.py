@@ -543,3 +543,11 @@ replace(java / "mixin/client/mc211/dev/CameraMixin.java",
         '@Inject(method = "setup", at = @At("TAIL"))\n    private void limbbylimb$testCamera(Level level, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float partialTick, CallbackInfo ci)')
 
 print("Updated Minecraft 1.21.11 camera hooks from alignWithEntity to setup(Level, Entity, boolean, boolean, float).")
+
+# The 1.21.11 PoseStack API no longer has rotateDegrees(Axis, float).
+# Keep the optional iron-golem sway hook from crashing client startup when that invocation is absent.
+replace(java / "mixin/client/mc211/mob/IronGolemRendererMixin.java",
+        'at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V"), index = 1)',
+        'at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V"), index = 1, require = 0)')
+print("Made the obsolete iron-golem rotateDegrees hook optional on Minecraft 1.21.11.")
+
