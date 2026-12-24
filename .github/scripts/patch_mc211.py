@@ -24,6 +24,7 @@ for path in java.rglob("*.java"):
 # The PoseStack API switches to rotate()/rotateDegrees() only in 26.1.
 poses = java / "client/render/Poses.java"
 replace(poses, "//? if >=1.21.11 {", "//? if >=26.1 {", required=False)
+replace(poses, "//? if <1.21.11 {", "//? if <26.1 {", required=False)
 
 # 1.21.11 still uses the 1.21.x PoseStack methods.
 replace(java / "client/grab/mc211/GrabPose.java",
@@ -198,3 +199,187 @@ data["client"] = [name for name in data["client"] if name not in disabled]
 config.write_text(json.dumps(data, indent=2) + "\n")
 
 print("Applied Minecraft 1.21.11 compatibility fixes.")
+
+
+# 1.21.11-specific follow-up fixes found by the second compilation pass.
+replace(java / "client/dev/BodySteps.java", "mc.getToasts().clear();", "mc.getToastManager().clear()")
+replace(java / "client/render/Poses.java", "//? if <1.21.11 {", "//? if <26.1 {", required=False)
+
+# Screenshot.grab gained a 5-argument overload in 1.21.11.
+dev_game = java / "client/dev/DevGame.java"
+text = dev_game.read_text()
+sig = "    static void shot(Minecraft mc, String name) {"
+start = text.find(sig)
+if start < 0:
+    raise SystemExit("DevGame.shot was not found")
+brace = text.find("{", start)
+depth = 0
+end = None
+for i in range(brace, len(text)):
+    if text[i] == "{":
+        depth += 1
+    elif text[i] == "}":
+        depth -= 1
+        if depth == 0:
+            end = i + 1
+            break
+if end is None:
+    raise SystemExit("Could not locate DevGame.shot end")
+method = """    static void shot(Minecraft mc, String name) {
+        //? if >=26.1 {
+        /*Screenshot.grab(mc.gameDirectory, name, mc.gameRenderer.mainRenderTarget(), 1, message -> {});
+        *///?} else if >=1.21.11 {
+        /*Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), 1, message -> {});
+        *///?} else {
+        Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(), message -> {});
+        //?}
+    }"""
+dev_game.write_text(text[:start] + method + text[end:])
+
+# GameRules moved, and RegistryAccess now exposes lookupOrThrow in 1.21.11.
+(java / "client/dev/mc211/TestWorld.java").write_text("""package fr.limbbylimb.client.dev.mc211;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/** Creates the automatic test's world: flat, creative, peaceful, commands allowed (1.21.11). */
+public final class TestWorld {
+    private TestWorld() {}
+
+    public static void create(Minecraft mc, String name) {
+        mc.createWorldOpenFlows().createFreshLevel(name,
+                new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                        new GameRules(), WorldDataConfiguration.DEFAULT),
+                new WorldOptions(12345L, false, false),
+                registries -> registries.lookupOrThrow(Registries.WORLD_PRESET)
+                        .getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+                null);
+    }
+}
+""")
+
+# Modern 1.21.11 rendering and mouse event API, while retaining Screen.render lifecycle.
+(java / "client/grab/mc211/LimbWheelScreen.java").write_text("""package fr.limbbylimb.client.grab.mc211;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import fr.limbbylimb.client.grab.LimbWheel;
+import fr.limbbylimb.limb.Limb;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import org.jetbrains.annotations.Nullable;
+
+/** The live limb-selection wheel for Minecraft 1.21.11. */
+public final class LimbWheelScreen extends Screen {
+    private final LimbWheel wheel;
+
+    public LimbWheelScreen(LivingEntity held) {
+        super(Component.translatable("gui.limbbylimb.wheel.title"));
+        this.wheel = new LimbWheel(held);
+    }
+
+    public LimbWheel wheel() { return wheel; }
+
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public void tick() {
+        if (minecraft.player == null || wheel.isStale(minecraft.player)) onClose();
+    }
+
+    public void split() {
+        if (minecraft.player != null) wheel.split(minecraft.player);
+        onClose();
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        int cx = width / 2;
+        int cy = height / 2;
+        Limb hovered = hoveredAt(mouseX, mouseY);
+        int r = LimbWheel.RADIUS;
+        for (int i = 0; i < wheel.sectorCount(); i++) {
+            Limb limb = wheel.sector(i);
+            int color = !wheel.isAvailable(limb) ? LimbWheel.COLOR_MISSING
+                    : limb == hovered ? LimbWheel.COLOR_HOVERED : LimbWheel.COLOR_IDLE;
+            graphics.blit(RenderPipelines.GUI_TEXTURED, LimbWheel.texture(i), cx - r, cy - r,
+                    0.0F, 0.0F, 2 * r, 2 * r,
+                    LimbWheel.TEXTURE_SIZE, LimbWheel.TEXTURE_SIZE,
+                    LimbWheel.TEXTURE_SIZE, LimbWheel.TEXTURE_SIZE, color);
+        }
+        for (int i = 0; i < wheel.sectorCount(); i++) {
+            Limb limb = wheel.sector(i);
+            float angle = LimbWheel.sectorAngle(i);
+            int x = cx + Math.round(Mth.cos(angle) * LimbWheel.LABEL_RADIUS);
+            int y = cy + Math.round(Mth.sin(angle) * LimbWheel.LABEL_RADIUS) - font.lineHeight / 2;
+            graphics.drawCenteredString(font, Component.translatable(wheel.labelKey(limb)), x, y,
+                    wheel.isAvailable(limb) ? LimbWheel.TEXT : LimbWheel.TEXT_MISSING);
+        }
+        boolean overSplit = LimbWheel.overSplit(mouseX - cx, mouseY - cy);
+        boolean canSplit = minecraft.player != null && wheel.canSplit(minecraft.player);
+        int[] b = LimbWheel.splitButton();
+        graphics.fill(cx + b[0], cy + b[1], cx + b[0] + b[2], cy + b[1] + b[3],
+                minecraft.player == null ? LimbWheel.COLOR_MISSING : wheel.splitColor(minecraft.player, overSplit));
+        graphics.drawCenteredString(font, Component.translatable("gui.limbbylimb.wheel.split"),
+                cx + b[0] + b[2] / 2, cy + b[1] + (b[3] - font.lineHeight) / 2 + 1,
+                canSplit ? LimbWheel.TEXT : LimbWheel.TEXT_MISSING);
+        Component middle = overSplit && canSplit ? Component.translatable("gui.limbbylimb.wheel.split.go")
+                : hovered == null ? Component.translatable("gui.limbbylimb.wheel.cancel")
+                : Component.translatable("gui.limbbylimb.wheel.tear");
+        graphics.drawCenteredString(font, middle, cx, cy - font.lineHeight / 2, LimbWheel.TEXT);
+        graphics.drawCenteredString(font, title, cx, cy - r - 8 - font.lineHeight, LimbWheel.TEXT);
+        graphics.drawCenteredString(font, Component.translatable(!overSplit ? "gui.limbbylimb.wheel.hint"
+                : canSplit ? "gui.limbbylimb.wheel.split.tooltip" : "gui.limbbylimb.wheel.split.unavailable"),
+                cx, cy + r + 8, LimbWheel.TEXT_MISSING);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            if (overSplit(event.x(), event.y())) { split(); return true; }
+            Limb limb = hoveredAt(event.x(), event.y());
+            if (wheel.closesOnRelease(limb)) confirm(limb);
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (overSplit(event.x(), event.y())) { split(); return true; }
+            Limb limb = hoveredAt(event.x(), event.y());
+            if (limb != null) confirm(limb);
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    public void confirm(@Nullable Limb limb) {
+        wheel.choose(limb);
+        onClose();
+    }
+
+    @Nullable
+    private Limb hoveredAt(double mouseX, double mouseY) {
+        return overSplit(mouseX, mouseY) ? null
+                : wheel.hovered(mouseX - width / 2.0, mouseY - height / 2.0);
+    }
+
+    private boolean overSplit(double mouseX, double mouseY) {
+        return LimbWheel.overSplit(mouseX - width / 2.0, mouseY - height / 2.0);
+    }
+}
+""")
+
+print("Applied second-pass Minecraft 1.21.11 corrections.")
