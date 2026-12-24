@@ -56,6 +56,12 @@ jobs:
           base64 --decode "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz.b64" > "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz"
           tar -xzf "$RUNNER_TEMP/limbbylimb-mc211-patch.tar.gz" -C build-src
 
+      - name: Patch Minecraft 1.21.11 API differences
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_mc211.py build-src
+
       - name: Build Minecraft 1.21.11 Fabric
         working-directory: build-src
         shell: bash
