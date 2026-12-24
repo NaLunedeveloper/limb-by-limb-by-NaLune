@@ -435,7 +435,7 @@ data["client"] = [
     name for name in data["client"]
     if name != "client.mc211.body.EntityRendererInvoker"
 ]
-config.write_text(json.dumps(data, indent=2) + "\\n")
+config.write_text(json.dumps(data, indent=2) + "\n")
 
 print("Patched EntityRenderer Mixin for the Minecraft 1.21.11 render-state pipeline.")
 
