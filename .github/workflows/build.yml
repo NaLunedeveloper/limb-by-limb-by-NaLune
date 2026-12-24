@@ -80,12 +80,42 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon :1.21.11-fabric:build --stacktrace 2>&1 | tee build.log
 
+      - name: Smoke-test Minecraft 1.21.11 client and Mixin initialization
+        if: success()
+        working-directory: build-src
+        shell: bash
+        run: |
+          set -uo pipefail
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          set +e
+          timeout --signal=TERM --kill-after=15s 120s xvfb-run -a ./gradlew :1.21.11-fabric:runClient --no-daemon --stacktrace 2>&1 | tee client-smoke.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if grep -E -i 'InvalidInjectionException|Mixin apply failed|InjectionError|Critical injection failure|InvalidMixinException|MixinTransformerError' client-smoke.log; then
+            echo "::error::Minecraft client failed during Mixin initialization."
+            exit 1
+          fi
+          if ! grep -E -i 'Loading Minecraft 1\.21\.11|Setting user:|Minecraft 1\.21\.11|Fabric Loader' client-smoke.log; then
+            echo "::error::No Minecraft client startup marker found."
+            exit 1
+          fi
+          if [[ "$status" -ne 124 && "$status" -ne 0 ]]; then
+            echo "::error::Minecraft client smoke test exited with $status."
+            exit "$status"
+          fi
+          echo "Minecraft client reached startup without a Mixin injection failure."
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: limb-by-limb-1.21.11-build-log
-          path: build-src/build.log
+          path: |
+            build-src/build.log
+            build-src/client-smoke.log
           if-no-files-found: ignore
           retention-days: 7
 
