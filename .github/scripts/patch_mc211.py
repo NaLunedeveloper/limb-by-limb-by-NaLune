@@ -480,3 +480,42 @@ public abstract class HiddenBodyMixin {
 
 print("Patched 1.21.11 EntityRenderer corpse culling without the removed light-probe hook.")
 
+
+
+# Correct Mojang-mapped 1.21.11 name for EntityRenderer's entity/state extraction method.
+# In Mojang mappings this method is createRenderState(Entity, float); the Yarn name
+# getAndUpdateRenderState is not present in the names used by this build.
+(java / "mixin/client/mc211/mob/EntityRendererMixin.java").write_text("""package fr.limbbylimb.mixin.client.mc211.mob;
+
+import fr.limbbylimb.client.mob.mc211.MobModels;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/** Extract mob limb state after EntityRenderer has created its 1.21.11 render state. */
+@Mixin(EntityRenderer.class)
+public abstract class EntityRendererMixin {
+    @Inject(
+            method = "createRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
+            at = @At("RETURN")
+    )
+    private void limbbylimb$mobLimbs(Entity entity, float partialTick,
+                                     CallbackInfoReturnable<EntityRenderState> cir) {
+        EntityRenderState state = cir.getReturnValue();
+        if (entity instanceof LivingEntity living
+                && state instanceof LivingEntityRenderState livingState
+                && !(state instanceof AvatarRenderState)) {
+            MobModels.extract(living, livingState, partialTick);
+        }
+    }
+}
+""")
+
+print("Corrected EntityRenderer target to the Mojang-mapped 1.21.11 createRenderState(Entity, float) method.")
