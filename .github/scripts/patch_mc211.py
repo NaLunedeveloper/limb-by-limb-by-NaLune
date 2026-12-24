@@ -519,3 +519,27 @@ public abstract class EntityRendererMixin {
 """)
 
 print("Corrected EntityRenderer target to the Mojang-mapped 1.21.11 createRenderState(Entity, float) method.")
+
+# Minecraft 1.21.11 replaced Camera.alignWithEntity(float) with setup(Level, Entity, boolean, boolean, float).
+# Inject after setup so camera position/rotation are already initialized.
+replace(java / "mixin/client/mc211/camera/CameraMixin.java",
+        "import net.minecraft.world.entity.Entity;\n",
+        "import net.minecraft.world.entity.Entity;\nimport net.minecraft.world.level.Level;\n")
+replace(java / "mixin/client/mc211/camera/CameraMixin.java",
+        '@Inject(method = "alignWithEntity", at = @At("TAIL"))\n    private void limbbylimb$victimCamera(float partialTick, CallbackInfo ci)',
+        '@Inject(method = "setup", at = @At("TAIL"))\n    private void limbbylimb$victimCamera(Level level, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float partialTick, CallbackInfo ci)')
+replace(java / "mixin/client/mc211/camera/CameraMixin.java",
+        "VictimCamera.shot(entity(), partialTick)",
+        "VictimCamera.shot(focusedEntity, partialTick)")
+replace(java / "mixin/client/mc211/camera/CameraMixin.java",
+        "FirstPersonBody.heldEyes(entity(), partialTick)",
+        "FirstPersonBody.heldEyes(focusedEntity, partialTick)")
+
+replace(java / "mixin/client/mc211/dev/CameraMixin.java",
+        "import net.minecraft.client.Camera;\n",
+        "import net.minecraft.client.Camera;\nimport net.minecraft.world.entity.Entity;\nimport net.minecraft.world.level.Level;\n")
+replace(java / "mixin/client/mc211/dev/CameraMixin.java",
+        '@Inject(method = "alignWithEntity", at = @At("TAIL"))\n    private void limbbylimb$testCamera(float partialTick, CallbackInfo ci)',
+        '@Inject(method = "setup", at = @At("TAIL"))\n    private void limbbylimb$testCamera(Level level, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float partialTick, CallbackInfo ci)')
+
+print("Updated Minecraft 1.21.11 camera hooks from alignWithEntity to setup(Level, Entity, boolean, boolean, float).")
