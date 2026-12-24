@@ -97,11 +97,28 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           jars=(versions/1.21.11-fabric/build/libs/*.jar)
-          if (( \${#jars[@]} == 0 )); then
+          if (( ${#jars[@]} == 0 )); then
             echo "::error::Gradle finished without producing a JAR."
             exit 1
           fi
-          printf 'Built: %s\n' "\${jars[@]}"
+          printf 'Built: %s\n' "${jars[@]}"
+
+      - name: Package 1.21.11 Mixin sources
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d build-src/src/main/java/fr/limbbylimb/mixin
+          tar -czf build-src/limbbylimb-mc211-sources.tar.gz -C build-src src/main/java/fr/limbbylimb/mixin src/main/resources
+
+      - name: Upload Mixin sources for runtime-failure diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: limb-by-limb-1.21.11-mixin-sources
+          path: build-src/limbbylimb-mc211-sources.tar.gz
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload mod JAR
         if: success()
