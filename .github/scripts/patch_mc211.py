@@ -384,3 +384,58 @@ public final class LimbWheelScreen extends Screen {
 """)
 
 print("Applied second-pass Minecraft 1.21.11 corrections.")
+
+# EntityRenderer in Minecraft 1.21.11 no longer uses the 26.3
+# createRenderState(Entity, float) / finalizeRenderState(Entity, state) pipeline.
+# Extract mob limb state at the end of getAndUpdateRenderState instead.
+(java / "mixin/client/mc211/mob/EntityRendererMixin.java").write_text("""package fr.limbbylimb.mixin.client.mc211.mob;
+
+import fr.limbbylimb.client.mob.mc211.MobModels;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/** 1.21.11: mob render state is complete when getAndUpdateRenderState returns. */
+@Mixin(EntityRenderer.class)
+public abstract class EntityRendererMixin {
+    @Inject(
+            method = "getAndUpdateRenderState(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;",
+            at = @At("RETURN")
+    )
+    private void limbbylimb$mobLimbs(Entity entity, float partialTick,
+                                    CallbackInfoReturnable<EntityRenderState> cir) {
+        EntityRenderState state = cir.getReturnValue();
+        if (entity instanceof LivingEntity living
+                && state instanceof LivingEntityRenderState livingState
+                && !(state instanceof AvatarRenderState)) {
+            MobModels.extract(living, livingState, partialTick);
+        }
+    }
+}
+""")
+
+# The matching 26.3 invoker points to finalizeRenderState, which is not part
+# of the 1.21.11 renderer pipeline and is unused by the 1.21.11 body stub.
+(java / "mixin/client/mc211/body/EntityRendererInvoker.java").write_text("""package fr.limbbylimb.mixin.client.mc211.body;
+
+/** 1.21.11 compatibility placeholder: finalizeRenderState is not present. */
+public interface EntityRendererInvoker {}
+""")
+
+config = root / "resources/limbbylimb-mc211.mixins.json"
+data = json.loads(config.read_text())
+data["client"] = [
+    name for name in data["client"]
+    if name != "client.mc211.body.EntityRendererInvoker"
+]
+config.write_text(json.dumps(data, indent=2) + "\\n")
+
+print("Patched EntityRenderer Mixin for the Minecraft 1.21.11 render-state pipeline.")
+
