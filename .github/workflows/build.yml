@@ -6,6 +6,7 @@ on:
     paths:
       - "source/**"
       - ".github/workflows/build.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
