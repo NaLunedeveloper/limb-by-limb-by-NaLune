@@ -63,6 +63,16 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/patch_mc211.py build-src
 
+      - name: Diagnose 1.21.11 mixin targets
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== MIXIN CONFIGS ==="
+          find build-src -type f -name '*mixins*.json' -print -exec cat {} \; || true
+          echo "=== ENTITY RENDERER MIXIN SOURCES ==="
+          grep -R -n -E 'EntityRenderer|LivingEntityRenderer|@Mixin|@Inject|@Redirect|@ModifyArg|@ModifyVariable|@WrapOperation|@WrapMethod' build-src --include='*.java' | head -n 500 || true
+
       - name: Build Minecraft 1.21.11 Fabric
         working-directory: build-src
         shell: bash
