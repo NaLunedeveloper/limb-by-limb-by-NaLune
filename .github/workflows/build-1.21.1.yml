@@ -1,0 +1,83 @@
+name: Build Limb by Limb for 1.21.1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/**"
+      - ".github/workflows/build-1.21.1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: limb-by-limb-1-21-1-fabric
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Minecraft 1.21.1 · Fabric
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="source/limb-by-limb-1.21.11-port.zip"
+          mkdir -p build-src
+          unzip -q "$archive" -d build-src
+          chmod +x build-src/gradlew
+
+      - name: Build Minecraft 1.21.1 Fabric
+        working-directory: build-src
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :1.21.1-fabric:build --stacktrace 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: limb-by-limb-1.21.1-build-log
+          path: build-src/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Verify generated JAR
+        if: success()
+        working-directory: build-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          jars=(versions/1.21.1-fabric/build/libs/*.jar)
+          if (( \${#jars[@]} == 0 )); then
+            echo "::error::Gradle finished without producing a JAR."
+            exit 1
+          fi
+          printf 'Built: %s\n' "\${jars[@]}"
+
+      - name: Upload mod JAR
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: limb-by-limb-1.21.1-fabric
+          path: build-src/versions/1.21.1-fabric/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
