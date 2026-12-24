@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "source/limb-by-limb-1.21.11-port.zip"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 permissions:
@@ -46,6 +47,43 @@ jobs:
           unzip -q "$archive" -d build-src
           test -f build-src/gradlew
           chmod +x build-src/gradlew
+
+      - name: Fix Minecraft version boundary
+        working-directory: build-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          build = Path("buildSrc/src/main/kotlin/ModBuild.kt")
+          text = build.read_text()
+          old = 'isBefore(name.substringBefore(\'-\'), "1.21.11")'
+          new = 'isBefore(name.substringBefore(\'-\'), "26.1")'
+          if old not in text and new not in text:
+              raise SystemExit("Expected generation boundary was not found in ModBuild.kt")
+          build.write_text(text.replace(old, new))
+
+          stonecutter = Path("stonecutter.gradle.kts")
+          text = stonecutter.read_text()
+          old = 'val modern = current.parsed >= "1.21.11"'
+          new = 'val modern = current.parsed >= "26.1"'
+          if old not in text and new not in text:
+              raise SystemExit("Expected modern API boundary was not found in stonecutter.gradle.kts")
+          stonecutter.write_text(text.replace(old, new))
+
+          changed = 0
+          for source in Path("src/main/java").rglob("*.java"):
+              text = source.read_text()
+              updated = text.replace(">=1.21.11", ">=26.1").replace("<1.21.11", "<26.1")
+              if updated != text:
+                  source.write_text(updated)
+                  changed += 1
+
+          if changed == 0:
+              raise SystemExit("No Java version guards were updated")
+          print(f"Corrected 26.1 API guards in {changed} Java source files")
+          PY
 
       - name: Build Minecraft 1.21.11 Fabric
         working-directory: build-src
