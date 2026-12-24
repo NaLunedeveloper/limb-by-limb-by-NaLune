@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "source/**"
-      - ".github/workflows/build.yml"
+      - "source/limb-by-limb-1.21.11-port.zip"
   workflow_dispatch:
 
 permissions:
