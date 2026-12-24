@@ -1,0 +1,74 @@
+name: Build Limb by Limb
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: limb-by-limb-1-21-11-fabric
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Minecraft 1.21.11 · Fabric
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="source/limb-by-limb-1.21.11-port.zip"
+          if [[ ! -f "$archive" ]]; then
+            echo "::error::Upload limb-by-limb-1.21.11-port.zip to the repository folder source/ and run this workflow again."
+            exit 1
+          fi
+          mkdir -p build-src
+          unzip -q "$archive" -d build-src
+          test -f build-src/gradlew
+          chmod +x build-src/gradlew
+
+      - name: Build Minecraft 1.21.11 Fabric
+        working-directory: build-src
+        run: ./gradlew --no-daemon :1.21.11-fabric:build
+
+      - name: Verify generated JAR
+        working-directory: build-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          jars=(versions/1.21.11-fabric/build/libs/*.jar)
+          if (( ${#jars[@]} == 0 )); then
+            echo "::error::Gradle finished without producing a JAR."
+            exit 1
+          fi
+          printf 'Built: %s\n' "${jars[@]}"
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: limb-by-limb-1.21.11-fabric
+          path: build-src/versions/1.21.11-fabric/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
