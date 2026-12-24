@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           archive="source/limb-by-limb-1.21.11-port.zip"
           if [[ ! -f "$archive" ]]; then
-            echo "::error::Upload limb-by-limb-1.21.11-port.zip to the repository folder source/ and run this workflow again."
+            echo "::error::Missing source/limb-by-limb-1.21.11-port.zip"
             exit 1
           fi
           mkdir -p build-src
@@ -48,7 +48,7 @@ jobs:
           test -f build-src/gradlew
           chmod +x build-src/gradlew
 
-      - name: Correct 1.21.11 and 26.1 compatibility branches
+      - name: Fix rendering generation without disabling 1.21.11 APIs
         working-directory: build-src
         shell: bash
         run: |
@@ -56,165 +56,51 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          root = Path(".")
-
-          # mc1 uses the classic renderer through 1.21.x; mc26 starts with 26.1.
-          build = root / "buildSrc/src/main/kotlin/ModBuild.kt"
+          build = Path("buildSrc/src/main/kotlin/ModBuild.kt")
           text = build.read_text()
           old = 'isBefore(name.substringBefore(\'-\'), "1.21.11")'
           new = 'isBefore(name.substringBefore(\'-\'), "26.1")'
           if old in text:
               text = text.replace(old, new)
           elif new not in text:
-              raise SystemExit("ModBuild generation boundary not found")
+              raise SystemExit("ModBuild rendering generation threshold was not found")
           build.write_text(text)
 
-          # 1.21.11 has the modern identifier/package changes; EnderMan is renamed only in 26.1.
-          stonecutter = root / "stonecutter.gradle.kts"
+          stonecutter = Path("stonecutter.gradle.kts")
           text = stonecutter.read_text()
           if 'val modern = current.parsed >= "1.21.11"' not in text:
-              raise SystemExit("Stonecutter modern API boundary is not the expected 1.21.11 threshold")
+              raise SystemExit("Expected 1.21.11 API threshold was not found; refusing unsafe replacement")
           old = 'string(modern) { replace("import net.minecraft.world.entity.monster.EnderMan;", "import net.minecraft.world.entity.monster.Enderman;") }'
           new = 'string(mc26) { replace("import net.minecraft.world.entity.monster.EnderMan;", "import net.minecraft.world.entity.monster.Enderman;") }'
           if old in text:
               text = text.replace(old, new)
           elif new not in text:
-              raise SystemExit("EnderMan replacement not found")
-          needle = 'string(modern) { replace("import net.minecraft.client.renderer.RenderType;", "import net.minecraft.client.renderer.rendertype.RenderType;") }'
-          addition = needle + '\n        string(modern) { replace("import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;", "import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;") }'
-          if "net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents" not in text:
-              if needle not in text:
-                  raise SystemExit("Fabric WorldRenderEvents replacement insertion point not found")
-              text = text.replace(needle, addition)
+              raise SystemExit("EnderMan mapping replacement was not found")
           stonecutter.write_text(text)
 
-          # Files whose 1.21.11 branch accidentally selected 26.x render-state code.
-          render_26 = [
-              "src/main/java/fr/limbbylimb/client/ClientEvents.java",
-              "src/main/java/fr/limbbylimb/client/KeyBindings.java",
-              "src/main/java/fr/limbbylimb/client/Hud.java",
-              "src/main/java/fr/limbbylimb/client/blow/Blows.java",
-              "src/main/java/fr/limbbylimb/client/dev/DecapitationSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/DevAutoTest.java",
-              "src/main/java/fr/limbbylimb/client/dev/DismemberSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/GolemSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/GrabSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/SpiderSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/SplitFilm.java",
-              "src/main/java/fr/limbbylimb/client/dev/SplitSteps.java",
-              "src/main/java/fr/limbbylimb/client/dev/VillagerSteps.java",
-              "src/main/java/fr/limbbylimb/client/gore/BodyLooks.java",
-              "src/main/java/fr/limbbylimb/client/gore/CubeSkin.java",
-              "src/main/java/fr/limbbylimb/client/gore/SpiderGore.java",
-              "src/main/java/fr/limbbylimb/client/grab/CreeperFuse.java",
-              "src/main/java/fr/limbbylimb/client/grab/GrabClient.java",
-              "src/main/java/fr/limbbylimb/client/mob/SeparateArms.java",
-              "src/main/java/fr/limbbylimb/client/pose/LimbJoint.java",
-              "src/main/java/fr/limbbylimb/client/render/Poses.java",
-              "src/main/java/fr/limbbylimb/mixin/client/HiddenBodyMixin.java",
-              "src/main/java/fr/limbbylimb/mixin/client/IronGolemFlowerLayerMixin.java",
-              "src/main/java/fr/limbbylimb/mixin/client/VillagerModelMixin.java",
-          ]
-          for rel in render_26:
-              path = root / rel
-              source = path.read_text()
-              if "1.21.11" not in source:
-                  raise SystemExit(f"Expected render-version guard missing in {rel}")
-              source = source.replace(">=1.21.11", ">=26.1").replace("<1.21.11", "<26.1")
-              path.write_text(source)
-
-          # BodySteps has both a 26.1 TestSkin and a 26.1 toast-manager branch.
-          path = root / "src/main/java/fr/limbbylimb/client/dev/BodySteps.java"
-          source = path.read_text()
-          if source.count(">=1.21.11") != 2:
-              raise SystemExit("Unexpected BodySteps guard count")
-          path.write_text(source.replace(">=1.21.11", ">=26.1"))
-
-          # DevGame contains genuine 1.21.11 command/rule changes as well as 26.1 UI/render APIs.
-          path = root / "src/main/java/fr/limbbylimb/client/dev/DevGame.java"
-          source = path.read_text()
-          methods = [
-              "static boolean publish(Minecraft mc, int port)",
-              "static Screen screen(Minecraft mc)",
-              "static void openScreen(Minecraft mc, @Nullable Screen screen)",
-              "static Vec3 cameraPosition(Minecraft mc)",
-              "static void hideHud(Minecraft mc, boolean hidden)",
-              "static void shot(Minecraft mc, String name)",
-          ]
-          for signature in methods:
-              start = source.find(signature)
-              end = source.find("\n    }", start)
-              pos = source.find("//? if >=1.21.11 {", start, end)
-              if start < 0 or end < 0 or pos < 0:
-                  raise SystemExit(f"DevGame version guard not found in {signature}")
-              source = source[:pos] + source[pos:].replace("//? if >=1.21.11 {", "//? if >=26.1 {", 1)
-          path.write_text(source)
-
-          # PartPose's x()/y()/z() accessors are a real 1.21.11 change; only the geometry implementation is mc26.
-          path = root / "src/main/java/fr/limbbylimb/client/gore/ModelShapes.java"
-          source = path.read_text()
-          if source.count(">=1.21.11") != 2:
-              raise SystemExit("Unexpected ModelShapes guard count")
-          path.write_text(source.replace(">=1.21.11", ">=26.1", 1))
-
-          path = root / "src/main/java/fr/limbbylimb/client/gore/SplitMesh.java"
-          source = path.read_text()
-          if source.count(">=1.21.11") != 2:
-              raise SystemExit("Unexpected SplitMesh guard count")
-          path.write_text(source.replace(">=1.21.11", ">=26.1", 1))
-
-          # syncVelocity is 26.1-only; the new startRiding overload remains enabled for 1.21.11.
-          path = root / "src/main/java/fr/limbbylimb/server/GolemRide.java"
-          source = path.read_text()
-          if source.count(">=1.21.11") != 2:
-              raise SystemExit("Unexpected GolemRide guard count")
-          index = source.rfind(">=1.21.11")
-          source = source[:index] + source[index:].replace(">=1.21.11", ">=26.1", 1)
-          path.write_text(source)
-
-          # EntityType.Builder.build(ResourceKey) is required starting in 1.21.11.
-          path = root / "src/main/java/fr/limbbylimb/platform/fabric/LimbByLimbFabric.java"
-          source = path.read_text()
-          if source.count(">=26.1") != 2:
-              raise SystemExit("Unexpected Fabric entity-registration guard count")
-          path.write_text(source.replace(">=26.1", ">=1.21.11"))
-
-          # Fabric API 0.141.x moved WorldRenderEvents and changed the event context accessors.
-          path = root / "src/main/java/fr/limbbylimb/platform/fabric/LimbByLimbFabricClient.java"
-          source = path.read_text()
-          old = "ClientEvents.onAfterEntities(context.camera(), context.tickCounter().getGameTimeDeltaPartialTick(false), context.matrixStack())"
-          new = "ClientEvents.onAfterEntities(context.gameRenderer().getMainCamera(), fr.limbbylimb.client.render.ClientTime.partialTick(), context.matrices())"
-          if old in source:
-              source = source.replace(old, new)
-          elif new not in source:
-              raise SystemExit("Fabric AFTER_ENTITIES callback not found")
-          path.write_text(source)
-
-          # The old-generation test mannequin is a local RemotePlayer; the vanilla mannequin is 26.1-only.
-          path = root / "src/main/java/fr/limbbylimb/client/dev/TearSteps.java"
-          source = path.read_text()
-          if "import fr.limbbylimb.client.dev.mc26.TestMannequin;" not in source:
-              raise SystemExit("TearSteps mc26 mannequin import not found")
-          source = source.replace(">=1.21.11", ">=26.1", 1)
-          branches = [
-              ('//? if >=1.21.11 {\n            /*new Take("player-arm"', '//? if >=26.1 {\n            /*new Take("player-arm"'),
-              ('//? if >=1.21.11 {\n            /*new Take("head-player"', '//? if >=26.1 {\n            /*new Take("head-player"'),
-              ('//? if >=1.21.11 {\n        /*if (take.kind().equals("mannequin"))', '//? if >=26.1 {\n        /*if (take.kind().equals("mannequin"))'),
-          ]
-          for old, new in branches:
-              if old not in source:
-                  raise SystemExit("TearSteps mannequin-only branch not found")
-              source = source.replace(old, new, 1)
-          path.write_text(source)
-
-          print("Applied targeted 1.21.11/26.1 compatibility fixes.")
+          print("Rendering generation: mc1 for 1.21.11, mc26 for 26.1+.")
+          print("Modern 1.21.11 package/API replacements remain enabled.")
+          print("Enderman spelling conversion is restricted to mc26.")
           PY
 
       - name: Build Minecraft 1.21.11 Fabric
         working-directory: build-src
-        run: ./gradlew --no-daemon :1.21.11-fabric:build --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :1.21.11-fabric:build --stacktrace 2>&1 | tee build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: limb-by-limb-1.21.11-build-log
+          path: build-src/build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify generated JAR
+        if: success()
         working-directory: build-src
         shell: bash
         run: |
@@ -228,6 +114,7 @@ jobs:
           printf 'Built: %s\n' "\${jars[@]}"
 
       - name: Upload mod JAR
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: limb-by-limb-1.21.11-fabric
