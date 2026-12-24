@@ -202,7 +202,7 @@ print("Applied Minecraft 1.21.11 compatibility fixes.")
 
 
 # 1.21.11-specific follow-up fixes found by the second compilation pass.
-replace(java / "client/dev/BodySteps.java", "mc.getToasts().clear();", "mc.getToastManager().clear()")
+replace(java / "client/dev/BodySteps.java", "mc.getToasts().clear();", "mc.getToastManager().clear();")
 replace(java / "client/render/Poses.java", "//? if <1.21.11 {", "//? if <26.1 {", required=False)
 
 # Screenshot.grab gained a 5-argument overload in 1.21.11.
